@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (C) 2026 Justin McAllister K5EM -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>K5EM skimmer replay: embedding test</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; padding: 24px; font: 15px/1.5 system-ui, sans-serif; background: #f4f4f0; color: #222; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  p { max-width: 70ch; }
+  iframe { display: block; border: 1px solid #bbb; margin: 12px 0 28px; max-width: 100%; }
+  .filler { height: 120vh; border-top: 1px dashed #bbb; padding-top: 12px; color: #666; }
+</style>
+</head>
+<body>
+<h1>Embedding test</h1>
+<p>Two copies of the replay embedded the way another website would embed it. A plain mouse wheel over a
+frame scrolls this page; Ctrl + scroll (or two fingers on touch) zooms the map.</p>
+<h2>900 &times; 560</h2>
+<iframe id="wide" src="index.html?speed=2m" width="900" height="560" title="K5EM skimmer replay (wide)"></iframe>
+<h2>375 &times; 600</h2>
+<iframe id="phone" src="index.html?speed=2m" width="375" height="600" title="K5EM skimmer replay (phone)"></iframe>
+<div class="filler">Host page content below the frames, so the page scrolls.</div>
+</body>
+</html>

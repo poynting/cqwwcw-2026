@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Justin McAllister K5EM
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Justin McAllister K5EM
+#
+# Tests every push and pull request; a push to main that passes publishes site/ to GitHub Pages.
+# site/ is published as committed: its data file is built locally (tools/build_data.py needs the spots CSV, which is
+# not in the repo), so CI checks it and serves it but never rebuilds it.
+name: test and publish
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Python tests
+        run: |
+          python -m pip install --quiet pytest
+          python -m pytest
+      - name: Node tests
+        run: node --test 'tests/*.test.mjs'
+      - name: Browser checks
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          node tools/shot.mjs --scenario autoplay,layout,zones,filters,proj,theme,embed,gestures,load --out shots
+      # Frame times depend on the shared runner's speed: reported, never blocking a deploy.
+      - name: Frame-time report
+        continue-on-error: true
+        run: node tools/shot.mjs --scenario perf --out shots
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: shots/
+          if-no-files-found: ignore
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,13 @@
+{
+  "name": "cqwwcw-2026",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test 'tests/*.test.mjs'",
+    "shots": "node tools/shot.mjs --scenario all"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

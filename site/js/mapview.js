@@ -6,14 +6,33 @@
 import { HOME } from './replay-core.js';
 
 const [HOME_LON, HOME_LAT] = HOME;
-// The fit box's edges, sampled every 5 degrees: in the azimuthal projection the box is curved, so its corners
-// alone do not bound it.
+// The fit box's corners and edges, sampled every 5 degrees: in the azimuthal projection the box is curved, so its
+// corners alone do not bound it.
 const fitBox = (w, e, s, n) => {
-  const pts = [];
+  const pts = [[w, s], [e, s], [w, n], [e, n]];
   for (let x = w; x <= e; x += 5) pts.push([x, s], [x, n]);
   for (let y = s; y <= n; y += 5) pts.push([w, y], [e, y]);
   return { type: 'MultiPoint', coordinates: pts };
 };
+// Longitude east of home's meridian, -180..180: Mercator (centred on home) is cut where it reaches +-180.
+const fromHome = ([lon]) => ((lon - HOME_LON) % 360 + 540) % 360 - 180;
+// A region across Mercator's cut (points more than 90 degrees both east and west of home) keeps the side spanning
+// more longitude (AS: all but the Middle East).
+function mercSide(pts) {
+  const east = pts.filter(q => fromHome(q) > 90), west = pts.filter(q => fromHome(q) < -90);
+  if (!east.length || !west.length) return pts;
+  const span = s => d3.max(s, fromHome) - d3.min(s, fromHome);
+  return span(east) >= span(west) ? pts.filter(q => fromHome(q) >= -90) : pts.filter(q => fromHome(q) <= 90);
+}
+// The centre of points on the sphere (weights: per point, default 1), as [lon, lat]; null for an empty or balanced set.
+function sphereMean(pts, wgt = []) {
+  let X = 0, Y = 0, Z = 0;
+  pts.forEach(([lo, la], i) => {
+    const w = wgt[i] || 1, l = lo * Math.PI / 180, f = la * Math.PI / 180;
+    X += w * Math.cos(f) * Math.cos(l); Y += w * Math.cos(f) * Math.sin(l); Z += w * Math.sin(f);
+  });
+  return Math.hypot(X, Y, Z) > 1e-9 ? [Math.atan2(Y, X) * 180 / Math.PI, Math.atan2(Z, Math.hypot(X, Y)) * 180 / Math.PI] : null;
+}
 const MAIN_CORNERS = fitBox(-170, -50, 15, 72);
 // Portrait screens are width-limited: fit a narrower box (Anchorage to the US east coast) so North America is
 // larger, and centre it below the HUD.
@@ -29,10 +48,26 @@ const GLOBE_ROT = [72, -37, 0];
 // "All" on the globe: the centre within GLOBE_ALL_NEAR_DEG of the places' spot-weighted centre, and the places shown
 // within GLOBE_ALL_MAX_DEG of it.
 const GLOBE_ALL_NEAR_DEG = 15, GLOBE_ALL_MAX_DEG = 80;
-const GLOBE_TILT = 5; // a zoom-to region's centre sits this many degrees north of the globe's centre
-// Zoom-to regions: [west, south, east, north].
-const REGIONS = { na: [-170, 15, -50, 72], usa: [-125, 24, -66.5, 49.5], eu: [-11, 35, 35, 71] };
-const REGION_EXCLUDE = { usa: [[-150, 64]] }; // places a zoom-to should leave out of view (USA: Alaska)
+// Zoom-to regions, as the points a zoom-to fits: NA and EU a lon/lat box's edges; AF, AS, OC and SA the outline of the
+// stations heard there (cty.dat's continents, so OC includes Hawaii; a few misplaced or one-spot places left out).
+const REGIONS = {
+  na: MAIN_CORNERS.coordinates,
+  eu: fitBox(-11, 35, 35, 71).coordinates,
+  af: [[-5.3, 35.9], [-17, 32.8], [-25, 16.9], [-9.5, 6.4], [-5.7, -16], [18.4, -33.9], [29.2, -26.5], [57.7, -20.1],
+    [45.3, 2], [18.2, 15.8]],
+  as: [[27.8, 39.9], [33, 35], [58.5, 23.6], [76, 11], [101.7, 2.7], [108.2, 10.9], [121.5, 25], [130, 32],
+    [143.2, 43], [143.1, 47], [101.6, 56.2], [65.5, 57.1]],
+  oc: [[105.6, -10.5], [120.5, 18.2], [145.8, 15.2], [-158, 21.4], [-155, 19.5], [-171.7, -2.8], [-175.2, -21.2],
+    [171, -45.1], [147, -42.7], [115.9, -32]],
+  sa: [[-91.1, -0.8], [-80, -2.7], [-77, -12.2], [-73.5, -43.1], [-67.5, -45.8], [-54, -34.9], [-35.3, -7.5],
+    [-52.3, 5.8], [-61.5, 10.3], [-70, 12.6]],
+};
+// A region on the globe is seen from straight above its centre (GLOBE_CENTRE's [lon, lat] where given, else the
+// middle of its points), and fitted to the free area.
+// NA: the contiguous USA's centre; SA: the continent's middle (the stations' mean sits north, in the Caribbean).
+const GLOBE_CENTRE = { na: [-98.6, 39.8], sa: [-65, -15] };
+// A region's zoom-to (not All) shows it at this fraction of its tightest fit, so the paths round it stay in view.
+const REGION_ZOOM = 0.7;
 // The projections, unfitted: 'merc' (rotated Mercator), 'azi' (azimuthal equidistant from home) and
 // 'globe' (orthographic, the back hemisphere clipped away).
 const PROJECTIONS = {
@@ -255,7 +290,7 @@ export function createMapView(container, { geo, embedded = false, hud = null, pr
     const hb = hud ? hud() : null;
     // and the page's corner controls (the theme toggle, the zoom-to and projection buttons), in view coordinates
     const cr = container.getBoundingClientRect();
-    const ctl = [...document.querySelectorAll('#theme-toggle, #main-tools')].map(e => e.getBoundingClientRect())
+    const ctl = [...document.querySelectorAll('#theme-toggle, #main-tools > *')].map(e => e.getBoundingClientRect())
       .map(r => ({ left: r.left - cr.left, right: r.right - cr.left, top: r.top - cr.top, bottom: r.bottom - cr.top }));
     // a label's box (about 6 px a character, 10 px tall) against those boxes
     const blocked = (x, y, node) => {
@@ -450,8 +485,8 @@ export function createMapView(container, { geo, embedded = false, hud = null, pr
   }
   // Searches the rotation (centre lon/lat on a 4-degree grid, then 1 degree round the best) for the largest scale at
   // which d3's fitExtent puts pts inside box, with every point within maxDeg of the centre (so none sits on the
-  // limb), the centre within within[1] degrees of within[0] if given, and the `ok` test passing for the projected points. tilt: degrees the centre is pulled south of the best.
-  function searchGlobe(box, pts, { lon = [-180, 180], lat = [-60, 80], maxDeg = 80, ok = null, step = 4, within = null } = {}) {
+  // limb) and the centre within within[1] degrees of within[0] if given.
+  function searchGlobe(box, pts, { lon = [-180, 180], lat = [-60, 80], maxDeg = 80, step = 4, within = null } = {}) {
     const mp = { type: 'MultiPoint', coordinates: pts };
     let best = null;
     const tryAt = (cl, ct) => {
@@ -459,7 +494,6 @@ export function createMapView(container, { geo, embedded = false, hud = null, pr
       if (within && d3.geoDistance(within[0], centre) > within[1] * Math.PI / 180) return;
       for (const q of pts) if (d3.geoDistance(q, centre) > maxDeg * Math.PI / 180) return;
       const p = d3.geoOrthographic().clipAngle(90).rotate([-cl, -ct, 0]).fitExtent(box, mp);
-      if (ok && !ok(pts.map(q => p(q)))) return;
       if (!best || p.scale() > best.scale) best = { scale: p.scale(), translate: p.translate(), rot: [-cl, -ct, 0] };
     };
     for (let cl = lon[0]; cl <= lon[1]; cl += step) for (let ct = lat[0]; ct <= lat[1]; ct += step) tryAt(cl, ct);
@@ -468,6 +502,12 @@ export function createMapView(container, { geo, embedded = false, hud = null, pr
       for (let cl = bl - step; cl <= bl + step; cl++) for (let ct = bt - step; ct <= bt + step; ct++) tryAt(cl, ct);
     }
     return best;
+  }
+  // The globe seen from straight above c, pts fitted to box.
+  function globeAround(box, pts, c) {
+    const rot = [-c[0], -c[1], 0];
+    const p = d3.geoOrthographic().clipAngle(90).rotate(rot).fitExtent(box, { type: 'MultiPoint', coordinates: pts });
+    return { scale: p.scale(), translate: p.translate(), rot };
   }
   // The default globe view: GLOBE_ROT, the whole globe fitted to the view (below the HUD in portrait).
   function globeFit(w, h) {
@@ -675,14 +715,12 @@ export function createMapView(container, { geo, embedded = false, hud = null, pr
   }
 
   // ---- zoom to a region ----
-  // Region sample points (a lon/lat box's edges every 5 degrees), or 'all': the points set by setAllPoints().
+  // A region's points (REGIONS; on Mercator only one side of its cut), or 'all': the points set by setAllPoints().
   let allPoints = [], allWeights = [];
   const regionPoints = r => {
     if (r === 'all') return allPoints;
-    const g = REGIONS[r];
-    if (!g) return null;
-    const [w0, s0, e0, n0] = g;
-    return [...fitBox(w0, e0, s0, n0).coordinates, [w0, s0], [e0, s0], [w0, n0], [e0, n0]];
+    const pts = Object.prototype.hasOwnProperty.call(REGIONS, r) ? REGIONS[r] : null;
+    return pts && projKind === 'merc' ? mercSide(pts) : pts;
   };
   function zoomTo(region, { duration = 600 } = {}) {
     const pts = regionPoints(region);
@@ -715,7 +753,8 @@ export function createMapView(container, { geo, embedded = false, hud = null, pr
       }
       return out;
     };
-    const fits = boxes.map(b => ({ b, k: Math.max(lo, Math.min(hi, Math.min((b[1][0] - b[0][0]) / Math.max(1e-6, x1 - x0),
+    const room = region === 'all' ? 1 : REGION_ZOOM;
+    const fits = boxes.map(b => ({ b, k: Math.max(lo, Math.min(hi, room * Math.min((b[1][0] - b[0][0]) / Math.max(1e-6, x1 - x0),
       (b[1][1] - b[0][1]) / Math.max(1e-6, y1 - y0)))) })).sort((p, q) => q.k - p.k);
     if (!fits.length) return null;
     let pick = null;
@@ -733,10 +772,10 @@ export function createMapView(container, { geo, embedded = false, hud = null, pr
     else sel.transition().duration(duration).call(zoom.transform, t);
     return { k, box: best.b };
   }
-  // The globe: a region turns its centre to the viewer (tilted GLOBE_TILT degrees south, like the default) and
-  // scales to fill the free area. 'all' keeps the centre near home and fits the places within reach of it (see below).
+  // The globe: a region turns to its centre (GLOBE_CENTRE, else the middle of its points), fits the free area that
+  // shows it largest, and is shown at REGION_ZOOM of that fit. 'all' keeps the centre near home and fits the places
+  // within reach of it (see below).
   function zoomGlobe(region, pts, boxes, reduce, duration) {
-    const mp = { type: 'MultiPoint', coordinates: pts };
     let best = null;
     if (region === 'all') {
       // No hemisphere holds every place heard (stations on all continents), and keeping the most places drags the
@@ -745,12 +784,7 @@ export function createMapView(container, { geo, embedded = false, hud = null, pr
       // of it; ties: the most places kept, then the nearest the default view's centre); then the rotation, near there and
       // still within reach of the weighted centre, whose fit of the kept places is largest.
       const home = [-fitRot[0], -fitRot[1]], wgt = pts.map((q, i) => allWeights[i] || 1);
-      let X = 0, Y = 0, Z = 0;
-      pts.forEach(([lo, la], i) => {
-        const l = lo * Math.PI / 180, f = la * Math.PI / 180;
-        X += wgt[i] * Math.cos(f) * Math.cos(l); Y += wgt[i] * Math.cos(f) * Math.sin(l); Z += wgt[i] * Math.sin(f);
-      });
-      const HOME = Math.hypot(X, Y, Z) > 1e-9 ? [Math.atan2(Y, X) * 180 / Math.PI, Math.atan2(Z, Math.hypot(X, Y)) * 180 / Math.PI] : [HOME_LON, HOME_LAT];
+      const HOME = sphereMean(pts, wgt) || [HOME_LON, HOME_LAT];
       const lim = GLOBE_ALL_MAX_DEG * Math.PI / 180, homeLim = GLOBE_ALL_NEAR_DEG * Math.PI / 180;
       let top = null;
       for (let cl = -180; cl < 180; cl += 4) {
@@ -765,40 +799,22 @@ export function createMapView(container, { geo, embedded = false, hud = null, pr
       const keep = pts.filter(q => d3.geoDistance(q, top.c) <= lim);
       const [tl, tt] = top.c;
       for (const b of boxes) {
-        const f = searchGlobe(b, keep, { lon: [tl - 8, tl + 8], lat: [tt - 8, tt + 8], maxDeg: GLOBE_ALL_MAX_DEG, step: 4, within: [HOME, GLOBE_ALL_NEAR_DEG] });
+        const f = searchGlobe(b, keep, { lon: [tl - 8, tl + 8], lat: [tt - 8, tt + 8], maxDeg: GLOBE_ALL_MAX_DEG, within: [HOME, GLOBE_ALL_NEAR_DEG] });
         if (f && (!best || f.scale > best.scale)) best = { ...f, box: b, kept: keep.length };
       }
     } else {
-      const [w0, s0, e0, n0] = REGIONS[region];
-      // Options: each free box, the region aligned to its top, middle or bottom, and a south tilt of 5-20 degrees.
-      // The largest scale wins among the options that keep the region's excluded points (USA: Alaska) out of the
-      // free area, else the largest overall.
-      const hb = hud ? hud() : null;
-      const hidden = (p, q) => {
-        const rr = p.rotate();
-        if (d3.geoDistance(q, [-rr[0], -rr[1]]) >= Math.PI / 2) return true;
-        const [x, y] = p(q);
-        return x < 0 || x > W || y < 0 || y > H || (hb && x > hb.left && x < hb.right && y > hb.top && y < hb.bottom);
-      };
-      const excl = REGION_EXCLUDE[region] || [];
-      let bestOk = null;
-      for (const tilt of [GLOBE_TILT, 10, 15, 20]) {
-        const c = [(w0 + e0) / 2, (s0 + n0) / 2 - tilt];
-        for (const b of boxes) {
-          const p = d3.geoOrthographic().clipAngle(90).rotate([-c[0], -c[1], 0]).fitExtent(b, mp);
-          const [x, y] = p.translate(), [[, top], [, bot]] = d3.geoPath(p).bounds(mp);
-          for (const al of [0.5, 0, 1]) {
-            const dy = al === 0 ? b[0][1] - top : al === 1 ? b[1][1] - bot : 0;
-            p.translate([x, y + dy]);
-            const o = { scale: p.scale(), translate: p.translate(), rot: [-c[0], -c[1], 0], box: b, kept: pts.length };
-            if (tilt === GLOBE_TILT && al === 0.5 && (!best || o.scale > best.scale)) best = o;
-            if (excl.every(q => hidden(p, q)) && (!bestOk || o.scale > bestOk.scale + 1e-6)) bestOk = o;
-          }
-        }
+      const c = GLOBE_CENTRE[region] || sphereMean(pts);
+      for (const b of boxes) {
+        const f = globeAround(b, pts, c);
+        if (!best || f.scale > best.scale) best = { ...f, box: b, kept: pts.length };
       }
-      if (bestOk && excl.length) best = bestOk;
     }
     if (!best) return null;
+    if (region !== 'all') {
+      // REGION_ZOOM: scale down about the free box's centre, where the fit put the region's middle
+      const [[bx0, by0], [bx1, by1]] = best.box, c = [(bx0 + bx1) / 2, (by0 + by1) / 2];
+      best = { ...best, scale: best.scale * REGION_ZOOM, translate: best.translate.map((v, i) => c[i] + (v - c[i]) * REGION_ZOOM) };
+    }
     const k = Math.max(worldK, Math.min(GLOBE_MAX_K, best.scale / proj.scale()));
     animateGlobe(best.rot, k, reduce || !duration, duration, best.translate);
     return { k, box: best.box, rot: best.rot, kept: best.kept, of: pts.length };
@@ -857,7 +873,7 @@ export function createMapView(container, { geo, embedded = false, hud = null, pr
     onTouchGesture(cb) { touchCbs.add(cb); return () => touchCbs.delete(cb); },
     paint, setProjection, setGrid,
     resetView, // no button: the default view comes back with a projection switch; tools/shot.mjs uses it
-    // Zoom to 'na', 'usa', 'eu' or 'all' (the points given to setAllPoints); returns the fit chosen, or null.
+    // Zoom to 'na', 'eu', 'af', 'as', 'oc', 'sa' or 'all' (the points given to setAllPoints); returns the fit chosen, or null.
     // setAllPoints(points, weights): the places 'all' fits, and each one's spot count (the azimuthal 98% fit's weights).
     zoomTo, setAllPoints: (pts, w = []) => { allPoints = pts; allWeights = w; },
     relayout: () => layout(true),

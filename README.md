@@ -6,7 +6,7 @@ A d3-based map that replays the calls the CW skimmers at K5EM heard during CQ WW
 
 Spots show as a line from K5EM in Seattle, WA to the heard station.  The azimuthal view (centred on K5EM) fits every station heard; on the globe, a tip over the Azi button points to it on Sunday at 03Z, as the European spots trail off.
 
-Click a band to filter the map, select the antenna in the lower left to see the difference between my 40m vertical and 40m EFHW. 
+Click a band to filter the map, select the antenna in the lower left (wider screens) to see the difference between my 40m vertical and 40m EFHW. 
 
 Keyboard control: Space plays, the arrows step 30 minutes; with the map focused the arrows pan and + and - zoom.
 

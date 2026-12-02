@@ -41,7 +41,7 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
-          node tools/shot.mjs --scenario autoplay,layout,zones,filters,proj,theme,embed,gestures,load --out shots
+          node tools/shot.mjs --scenario autoplay,layout,zones,filters,proj,zoomto,theme,embed,gestures,load --out shots
       # Frame times depend on the shared runner's speed: reported, never blocking a deploy.
       - name: Frame-time report
         continue-on-error: true

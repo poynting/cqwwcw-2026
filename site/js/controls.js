@@ -57,7 +57,7 @@ export function createControls(barEl, { timeline, hist, state, on }) {
   barEl.textContent = '';
   barEl.setAttribute('role', 'toolbar');
   // Two groups: the filters (antenna, unverified) and the transport (back, play, forward, speed, loop). In one row
-  // on wide screens; stacked on phones.
+  // on wide screens; phones show only the transport.
   const btns = h('div', { class: 'bar-btns' }, barEl);
   const filters = h('div', { class: 'bar-group bar-filters' }, btns);
   const transport = h('div', { class: 'bar-group bar-transport' }, btns);

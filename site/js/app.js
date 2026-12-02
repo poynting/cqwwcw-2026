@@ -46,7 +46,7 @@ function clockText(ms) {
   const p = Object.fromEntries(UTC_PARTS.formatToParts(d).map(x => [x.type, x.value]));
   return `${p.weekday} ${p.day} ${p.month} ${d.toISOString().slice(11, 16)}Z · ${PACIFIC.format(d)}`;
 }
-// The HUD's box for the map's fits: the HUD and the trend charts (top right on wide screens, inside the HUD on phones).
+// The HUD's box for the map's fits: the HUD and the trend charts (top right).
 const hudRect = () => {
   const a = $('hud').getBoundingClientRect(), b = $('trends').getBoundingClientRect();
   if (!b.width) return a;
@@ -482,6 +482,17 @@ async function init() {
     };
     if ('ResizeObserver' in window) { const ro = new ResizeObserver(refit); ro.observe($('hud')); ro.observe($('trends')); }
     for (const b of document.querySelectorAll('#zoom-to [data-zoom]')) b.addEventListener('click', () => view.zoomTo(b.dataset.zoom));
+    // Phones: Zoom To opens the zoom-to row (CSS shows it while aria-expanded); it stays open until Zoom To again, a
+    // tap on the map, Escape or leaving the phone layout. Focus inside the closing row moves back to Zoom To.
+    const zoomMenu = $('zoom-menu');
+    const setZoomOpen = on => {
+      if (!on && $('zoom-to').contains(document.activeElement)) zoomMenu.focus();
+      zoomMenu.setAttribute('aria-expanded', String(on));
+    };
+    zoomMenu.addEventListener('click', () => setZoomOpen(zoomMenu.getAttribute('aria-expanded') !== 'true'));
+    $('main').addEventListener('click', () => setZoomOpen(false)); // d3.zoom swallows the click that ends a drag
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') setZoomOpen(false); });
+    window.matchMedia('(max-width: 699px)').addEventListener('change', () => setZoomOpen(false));
     view.onTouchGesture(onMapTouch('touch-main'));
     view.onChange(() => { paintNight(); dirty = true; });
     paintNight();

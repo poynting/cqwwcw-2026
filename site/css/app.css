@@ -65,7 +65,7 @@
   :root { --gap: 8px; }
 }
 @media (max-width: 699px) {
-  :root { --bar-h: calc(150px + var(--safe-b)); }
+  :root { --bar-h: calc(112px + var(--safe-b)); }
 }
 /* Light: the map palette of cwskimviz's light theme (ocean, land, borders, coast), panels in warm white. */
 :root[data-theme="light"] {
@@ -162,27 +162,32 @@ button { font: inherit; }
 }
 .btn:hover { background: var(--btn-hover); }
 .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-/* Lower right of the map: the zoom-to buttons (North America | All | USA | EU) and the Merc | Azi | Globe toggle. In
-   one row where they fit, else the zoom-to row wraps above; phones stack them in a column (the zoom-to buttons
-   vertical). */
+/* Lower right of the map: the zoom-to buttons (All | NA | EU | AF | AS | OC | SA) and the Merc | Azi | Globe toggle. In
+   one row where they fit, else the zoom-to row wraps above; phones: see below. */
 #main-tools {
   position: fixed; right: var(--gap); bottom: calc(var(--bar-h) + var(--gap));
   display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px;
   max-width: calc(100vw - 2 * var(--gap));
 }
-#zoom-to .narrow { display: none; }
 .seg { display: inline-flex; }
 .seg .btn { min-width: 40px; font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--muted); }
 .seg .btn:first-child { border-radius: 6px 0 0 6px; }
 .seg .btn:not(:first-child):not(:last-child) { border-radius: 0; }
 .seg .btn:last-child { border-radius: 0 6px 6px 0; }
 .seg .btn + .btn { border-left: 0; }
-.seg .btn[aria-pressed="true"] { color: var(--accent); background: var(--pressed-bg); }
-/* Phones: the short zoom-to labels (NA), so both groups fit one row. */
+/* Pressed: the tint over the panel colour, so the map does not show through it. */
+.seg .btn[aria-pressed="true"], #zoom-menu[aria-expanded="true"] {
+  color: var(--accent); background: linear-gradient(var(--pressed-bg), var(--pressed-bg)) var(--panel);
+}
+#zoom-menu { display: none; }
+/* Phones: Zoom To at the left, the projection buttons at the right; Zoom To (aria-expanded) opens the zoom-to row
+   above it, which stays open until Zoom To, a tap on the map or Escape closes it. */
 @media (max-width: 699px) {
-  #main-tools { gap: 4px; }
-  #zoom-to .wide { display: none; }
-  #zoom-to .narrow { display: inline; }
+  #main-tools { left: var(--gap); justify-content: space-between; flex-wrap: nowrap; pointer-events: none; }
+  #main-tools > * { pointer-events: auto; }
+  #zoom-menu { display: block; font-size: 12px; font-weight: 600; color: var(--muted); }
+  #zoom-to { display: none; position: absolute; left: 0; bottom: calc(100% + 6px); }
+  #zoom-menu[aria-expanded="true"] + #zoom-to { display: inline-flex; }
   .seg .btn { min-width: 36px; padding: 0 6px; }
 }
 /* Top right: the light/dark toggle (shows the icon of the theme it switches to). */
@@ -242,7 +247,7 @@ button { font: inherit; }
   #clock { font-size: 14px; margin-top: 4px; }
 }
 
-/* ---- trend charts: top right, left of the theme toggle; inside the HUD, under its charts, on phones ---- */
+/* ---- trend charts: top right, left of the theme toggle; on phones under it, narrower ---- */
 #trends {
   position: fixed; top: var(--gap); right: calc(var(--gap) + 32px + 8px + env(safe-area-inset-right, 0px));
   display: flex; flex-direction: column; gap: 6px; padding: 7px 9px; width: 190px;
@@ -251,7 +256,7 @@ button { font: inherit; }
 #trends:empty { display: none; }
 .trend { pointer-events: auto; }
 .trend-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 11px; line-height: 14px; }
-.trend-label { color: var(--muted); }
+.trend-label { color: var(--muted); white-space: nowrap; }
 .trend-value { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .trend svg { display: block; width: 100%; height: 36px; overflow: visible; cursor: crosshair; }
 .trend-base { stroke: var(--hb-rule); stroke-width: 1; }
@@ -260,10 +265,18 @@ button { font: inherit; }
 .trend-dot { fill: var(--accent); stroke: var(--trend-bg-solid); stroke-width: 2; }
 .trend-hair { stroke: var(--text); stroke-opacity: .5; stroke-width: 1; }
 @media (max-width: 699px) {
-  #trends { position: static; flex-direction: row; gap: 10px; width: auto; margin-top: 6px; padding: 5px 7px; }
-  .trend { flex: 1 1 0; min-width: 0; }
+  :root { --trends-w: 124px; }
+  #trends { top: calc(var(--gap) + 32px + 6px); right: calc(var(--gap) + env(safe-area-inset-right, 0px));
+    gap: 4px; width: var(--trends-w); padding: 5px 7px; }
+  #hud { max-width: calc(100vw - 3 * var(--gap) - var(--trends-w)); } /* clear of #trends */
   .trend-head { font-size: 10px; }
   .trend svg { height: 28px; }
+}
+@media (max-width: 419px) { #clock { font-size: 13px; } } /* "Sun 29 Nov 03:30Z · 19:30 PST" on one line */
+@media (max-width: 379px) {
+  :root { --trends-w: 108px; }
+  #trends { padding: 5px 6px; }
+  .trend-head { font-size: 9.5px; gap: 4px; }
 }
 
 /* ---- bottom bar: one row at >= 700px; below that, buttons on row 1 and the scrubber on row 2 ---- */
@@ -312,8 +325,8 @@ button { font: inherit; }
 @media (max-width: 699px) {
   #bar { flex-direction: column; align-items: stretch; justify-content: center; gap: 4px; padding-top: 6px; }
   .bar-btns { flex-direction: column; align-items: stretch; gap: 4px; }
+  .bar-filters { display: none; } /* the antenna and Unverified choices: ?ant= and ?unverified=1 still apply */
   .bar-group { justify-content: space-between; gap: 4px; }
-  .sel-ant { flex: 1 1 auto; min-width: 0; max-width: none; }
   .scrub { flex: none; height: 58px; }
   .bar-label { display: none; }
   .bar-btn { width: 34px; height: 34px; }

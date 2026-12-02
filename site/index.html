@@ -18,11 +18,15 @@
 <body>
 <div id="main" role="img" aria-label="Map of the stations K5EM's skimmers heard during CQ WW CW"></div>
 <div id="main-tools">
+  <button id="zoom-menu" class="btn" type="button" aria-expanded="false" aria-controls="zoom-to">Zoom To</button>
   <div id="zoom-to" class="seg" role="group" aria-label="Zoom to">
-    <button class="btn" type="button" data-zoom="na" aria-label="Zoom to North America" title="Zoom to North America"><span class="wide">North America</span><span class="narrow">NA</span></button>
     <button class="btn" type="button" data-zoom="all" aria-label="Zoom to every station heard" title="Zoom to every station heard">All</button>
-    <button class="btn" type="button" data-zoom="usa" aria-label="Zoom to the contiguous USA" title="Zoom to the contiguous USA">USA</button>
+    <button class="btn" type="button" data-zoom="na" aria-label="Zoom to North America" title="Zoom to North America">NA</button>
     <button class="btn" type="button" data-zoom="eu" aria-label="Zoom to Europe" title="Zoom to Europe">EU</button>
+    <button class="btn" type="button" data-zoom="af" aria-label="Zoom to Africa" title="Zoom to Africa">AF</button>
+    <button class="btn" type="button" data-zoom="as" aria-label="Zoom to Asia" title="Zoom to Asia">AS</button>
+    <button class="btn" type="button" data-zoom="oc" aria-label="Zoom to Oceania" title="Zoom to Oceania">OC</button>
+    <button class="btn" type="button" data-zoom="sa" aria-label="Zoom to South America" title="Zoom to South America">SA</button>
   </div>
   <div id="proj-toggle" class="seg" role="group" aria-label="Map projection">
     <button class="btn" type="button" data-proj="merc" aria-pressed="false" title="Mercator projection">Merc</button>

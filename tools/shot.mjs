@@ -8,9 +8,9 @@
 //                       [--channel chrome] [--browser-args "--disable-gpu ..."]
 //   node tools/shot.mjs --scenario NAME[,NAME...]|all [--out DIR]
 //
-// Scenarios: autoplay, layout, zones, filters, proj, theme, embed, gestures, perf. Each prints PASS/FAIL lines and
-// saves screenshots to --out (default: the system temp dir's cq-ww-skimviz-shots); the run exits nonzero if any
-// check fails.
+// Scenarios: autoplay, layout, zones, filters, proj, zoomto, theme, embed, gestures, load, perf. Each prints PASS/FAIL
+// lines and saves screenshots to --out (default: the system temp dir's cq-ww-skimviz-shots); the run exits nonzero if
+// any check fails.
 //
 // It serves site/ itself on a free port. URL is relative to site/ (default index.html) or absolute.
 // --embedded loads the page in an iframe inside a scrollable host page. --gestures runs wheel, Ctrl+wheel,
@@ -208,7 +208,7 @@ async function gestureChecks(page, frame, embedded, cdp) {
   check('main: two-finger pinch zooms in', afterPinch.k > b.k * 1.2, { before: b, after: afterPinch });
   // 6. no reset button: the zoom-to buttons move the view, resetView() (no button) restores the fit
   b = await T();
-  await frame.click('#zoom-to [data-zoom="eu"]');
+  await clickZoom(frame, 'eu');
   await sleep(900);
   expectMove('main: zoom-to EU', b, await T(), true);
   await frame.evaluate(() => window.__replay.view.resetView());
@@ -295,6 +295,12 @@ async function openApp(browser, base, url, { w = 1440, h = 900, touch = false, m
   page.on('request', r => requests.push(r.url()));
   await page.goto(base + url, { waitUntil: 'load' });
   return { context, page, errors, requests };
+}
+// Clicks a zoom-to button; on phones its row opens from the Zoom To button first.
+async function clickZoom(frame, z) {
+  const btn = frame.locator(`#zoom-to [data-zoom="${z}"]`);
+  if (!(await btn.isVisible())) await frame.click('#zoom-menu');
+  await btn.click();
 }
 const waitReady = frame => frame.waitForFunction(() => window.__replay && window.__replay.ready, null, { timeout: 20000 });
 const state = frame => frame.evaluate(() => window.__replay.state());
@@ -397,6 +403,25 @@ const SCENARIOS = {
         await page.screenshot({ path: path.join(out, `${name}-azi.png`) });
         check(`${name}: the azimuthal view shows every station heard, clear of the HUD`, pl.total > 0 && pl.shown === pl.total, pl);
         check(`${name}: HUD above the map tools, nothing wider than the screen`, r.hud < r.tools && !r.overflowX && !r.barOverflow, r);
+        if (w < 700) {
+          // Phones: no antenna or Unverified choice; Zoom To opens the zoom-to row, which stays open after a pick and
+          // closes on a tap on the map; the projection buttons are always shown.
+          const vis = sel => page.locator(sel).isVisible();
+          const st = { ant: await vis('#bar .sel-ant'), unv: await vis('#bar .bar-unv'), proj: await vis('#proj-toggle'),
+            menu: await vis('#zoom-menu'), rowBefore: await vis('#zoom-to') };
+          await page.click('#zoom-menu');
+          st.opened = await vis('#zoom-to');
+          await page.click('#zoom-to [data-zoom="eu"]');
+          await sleep(700);
+          st.afterPick = await vis('#zoom-to');
+          await page.screenshot({ path: path.join(out, `${name}-zoom-open.png`) });
+          const mb = await page.locator('#main').boundingBox();
+          await page.mouse.click(mb.x + mb.width / 2, mb.y + mb.height * 0.45);
+          await sleep(100);
+          st.afterMapTap = await vis('#zoom-to');
+          check(`${name}: no antenna or Unverified; Zoom To opens the zoom-to row, open after a pick, closed by a map tap`,
+            !st.ant && !st.unv && st.proj && st.menu && !st.rowBefore && st.opened && st.afterPick && !st.afterMapTap, st);
+        }
         check(`${name}: no page errors`, !errors.length, errors);
         await context.close();
       }
@@ -509,13 +534,63 @@ const SCENARIOS = {
     await page.screenshot({ path: path.join(out, 'proj-globe-nogrid.png') });
     check('proj: the grid is on by default; turning it off writes ?grid=0', (await urlParams(page)).grid === '0'
       && (await state(page)).grid === false);
-    for (const z of ['eu', 'all', 'usa', 'na']) {
-      await page.click(`#zoom-to [data-zoom="${z}"]`);
-      await sleep(800);
-      await page.screenshot({ path: path.join(out, `zoom-${z}.png`) });
-    }
+    await clickZoom(page, 'all'); // the regions: the zoomto scenario
+    await sleep(800);
+    await page.screenshot({ path: path.join(out, 'zoom-all.png') });
     check('proj: no page errors', !errors.length, errors);
     await context.close();
+  },
+
+  // Every zoom-to button, in each projection, landscape and portrait: the region's landmarks all on screen (on the
+  // globe's near side, clear of the HUD) and spread over a good part of the view.
+  async zoomto({ browser, base, out, check }) {
+    const REG = {
+      na: { 'K5EM': [-122.29, 47.69], Anchorage: [-149.9, 61.2], Miami: [-80.19, 25.76], Halifax: [-63.6, 44.6],
+        'Mexico City': [-99.1, 19.4] },
+      eu: { London: [-0.1, 51.5], Madrid: [-3.7, 40.4], Helsinki: [24.9, 60.2], Athens: [23.7, 38], Berlin: [13.4, 52.5] },
+      af: { Casablanca: [-7.6, 33.6], Funchal: [-16.9, 32.65], Dakar: [-17.45, 14.7], Lagos: [3.4, 6.5],
+        Jamestown: [-5.72, -15.93], 'Cape Town': [18.4, -33.9], Mogadishu: [45.3, 2.05], 'Port Louis': [57.5, -20.16] },
+      as: { Tokyo: [139.7, 35.7], Sapporo: [141.35, 43.06], Beijing: [116.4, 39.9], 'Kuala Lumpur': [101.7, 3.1],
+        Bangkok: [100.5, 13.75], Novosibirsk: [82.9, 55], Nicosia: [33.4, 35.2] },
+      oc: { Sydney: [151.2, -33.9], Perth: [115.9, -31.95], Auckland: [174.8, -36.85], Honolulu: [-157.86, 21.31],
+        Jakarta: [106.85, -6.2], Manila: [121, 14.6], "Nuku'alofa": [-175.2, -21.13] },
+      sa: { Bogota: [-74.1, 4.7], Aruba: [-70, 12.5], Recife: [-34.9, -8.05], 'Buenos Aires': [-58.4, -34.6],
+        Santiago: [-70.65, -33.45], Galapagos: [-90.3, -0.75] },
+    };
+    const MERC_CUT = { af: ['Port Louis'], as: ['Nicosia'] }; // beyond Mercator's cut opposite home
+    for (const [w, h] of [[1440, 900], [390, 844]]) {
+      const { context, page, errors } = await openApp(browser, base, 'index.html?autoplay=0&t=2026-11-28T15:00:00Z',
+        { w, h, reducedMotion: 'reduce' });
+      await waitReady(page);
+      for (const kind of ['globe', 'merc', 'azi']) {
+        await page.click(`#proj-toggle [data-proj="${kind}"]`);
+        await sleep(300);
+        for (const [z, all] of Object.entries(REG)) {
+          await clickZoom(page, z);
+          await sleep(300);
+          const pts = Object.fromEntries(Object.entries(all).filter(([n]) => kind !== 'merc' || !(MERC_CUT[z] || []).includes(n)));
+          const r = await page.evaluate(pts => {
+            const view = window.__replay.view, p = view.projection, rot = p.rotate();
+            const m = document.getElementById('main').getBoundingClientRect(), hud = document.getElementById('hud').getBoundingClientRect();
+            const xs = [], ys = [], bad = [];
+            for (const [n, ll] of Object.entries(pts)) {
+              const [x, y] = view.transform.apply(p(ll)), vx = x + m.left, vy = y + m.top;
+              const front = view.projectionKind !== 'globe' || d3.geoDistance(ll, [-rot[0], -rot[1]]) < Math.PI / 2 - 0.05;
+              const onScreen = vx >= m.left && vx <= m.right && vy >= m.top && vy <= m.bottom;
+              const underHud = vx > hud.left && vx < hud.right && vy > hud.top && vy < hud.bottom;
+              if (!front || !onScreen || underHud) bad.push({ n, x: Math.round(vx), y: Math.round(vy), front, underHud });
+              xs.push(vx); ys.push(vy);
+            }
+            const fill = Math.max((Math.max(...xs) - Math.min(...xs)) / m.width, (Math.max(...ys) - Math.min(...ys)) / m.height);
+            return { bad, fill: +fill.toFixed(2) };
+          }, pts);
+          check(`zoomto ${w}x${h} ${kind} ${z}: every landmark in view, region fills it`, !r.bad.length && r.fill > 0.25, r);
+          if (kind === 'globe') await page.screenshot({ path: path.join(out, `zoomto-${w}x${h}-${z}.png`) });
+        }
+      }
+      check(`zoomto ${w}x${h}: no page errors`, !errors.length, errors);
+      await context.close();
+    }
   },
 
   async theme({ browser, base, out, check }) {
